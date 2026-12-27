@@ -98,6 +98,25 @@ def tr(key):
     return TR.get(LANG, TR["ko"]).get(key, key)
 
 
+# Windows에서는 Ctrl을 누른 채 글자 키를 누르면 key.char가 제어 문자나 None으로 들어온다.
+# 그래서 글자, 숫자, 기호 키는 가상 키 코드로 이름을 정한다. (기호는 US/한국어 배열 기준)
+WIN_SYMBOL_KEYS = {
+    0xBA: ";", 0xBB: "=", 0xBC: ",", 0xBD: "-", 0xBE: ".", 0xBF: "/",
+    0xC0: "`", 0xDB: "[", 0xDC: "\\", 0xDD: "]", 0xDE: "'"
+}
+
+
+def key_to_name(key):
+    vk = getattr(key, "vk", None)
+    if sys.platform == "win32" and vk is not None:
+        if 0x30 <= vk <= 0x39 or 0x41 <= vk <= 0x5A:
+            return chr(vk).lower()
+        if vk in WIN_SYMBOL_KEYS:
+            return WIN_SYMBOL_KEYS[vk]
+    char = getattr(key, "char", None)
+    return char if char else str(key).replace("Key.", "")
+
+
 class KeyListenerThread(QThread):
     key_pressed = pyqtSignal(str)
     key_released = pyqtSignal(str)
@@ -107,18 +126,10 @@ class KeyListenerThread(QThread):
             listener.join()
 
     def on_press(self, key):
-        try:
-            k = key.char
-        except AttributeError:
-            k = str(key).replace("Key.", "")
-        self.key_pressed.emit(str(k))
+        self.key_pressed.emit(key_to_name(key))
 
     def on_release(self, key):
-        try:
-            k = key.char
-        except AttributeError:
-            k = str(key).replace("Key.", "")
-        self.key_released.emit(str(k))
+        self.key_released.emit(key_to_name(key))
 
 
 class KeyButton(QPushButton):
@@ -129,7 +140,7 @@ class KeyButton(QPushButton):
         target_str = chr(115) + chr(112) + chr(97) + chr(99) + chr(101)
         display_label = "Spc" if label == "" or label.lower() == target_str else label
         super().__init__(display_label, parent)
-        self.label_id = label.lower()
+        self.label_id = label.lower().strip() or target_str
         self.settings = settings
         self.state = "base"
         unit = 45
@@ -619,14 +630,16 @@ class KeyboardApp(QWidget):
 
     def normalize_key(self, k_str):
         k_str = k_str.lower().strip()
-        s_key = chr(115) + chr(112) + chr(97) + chr(99) + chr(101)
         mapping = {
             "caps_lock": "caps lock",
             "page_up": "pgup",
             "page_down": "pgdn",
             "insert": "ins",
             "delete": "del",
-            s_key: " "
+            "print_screen": "prtsc",
+            "scroll_lock": "scrlk",
+            "cmd": "win_l",
+            "cmd_r": "win_r"
         }
         for mod in ['ctrl', 'alt', 'shift', 'win']:
             if mod in k_str: return k_str
