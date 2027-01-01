@@ -1,7 +1,8 @@
+import ctypes
 import sys
 import os
 import json
-import shutil
+import re
 from PyQt6.QtWidgets import (QApplication, QWidget, QPushButton, QVBoxLayout,
                              QHBoxLayout, QComboBox, QInputDialog, QMessageBox,
                              QFileDialog, QDialog, QColorDialog, QLabel, QGridLayout,
@@ -10,6 +11,8 @@ from PyQt6.QtCore import QThread, pyqtSignal, Qt
 from pynput import keyboard
 import profile_manager
 import settings_manager
+
+LAYOUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "layouts")
 
 global_settings = settings_manager.load_settings()
 LANG = global_settings.get("lang", "ko")
@@ -33,8 +36,8 @@ TR = {
         "edit_title": "단축키 편집",
         "saved_list": "저장된 조합 목록 (클릭하여 수정):",
         "single_key": "단일 키 (조합 없음)",
-        "other_mod": "다른 조합 키 (선택)",
-        "assign_key": "키 지정",
+        "other_mod": "함께 누를 키 (선택, 여러 개 가능)",
+        "assign_key": "키 추가",
         "clear_mod": "조합 해제",
         "mod_label": "조합키:",
         "desc_label": "설명:",
@@ -51,7 +54,14 @@ TR = {
         "load": "불러오기",
         "export": "내보내기",
         "enter_name": "이름 입력:",
-        "del_confirm": "삭제하시겠습니까?"
+        "del_confirm": "'{0}' 프로필을 삭제하시겠습니까? 되돌릴 수 없습니다.",
+        "overwrite_shortcut": "[{0}]에 이미 설명이 있습니다.\n\n지금 설명: {1}\n\n새 설명으로 바꾸시겠습니까?",
+        "overwrite_profile": "'{0}' 프로필이 이미 있습니다. 불러온 파일로 바꾸시겠습니까?",
+        "profile_exists": "'{0}' 프로필이 이미 있습니다.",
+        "bad_name": "프로필 이름으로 쓸 수 없습니다: {0}",
+        "bad_profile": "프로필 파일을 읽을 수 없습니다: {0}",
+        "bad_layout": "키보드 배열 파일을 읽을 수 없습니다: {0}",
+        "file_error": "파일을 처리하지 못했습니다.\n{0}"
     },
     "en": {
         "title": "Shortcut Memo Viewer",
@@ -71,8 +81,8 @@ TR = {
         "edit_title": "Edit Shortcut",
         "saved_list": "Saved Combinations (Click to edit):",
         "single_key": "Single Key",
-        "other_mod": "Other Modifier (Opt)",
-        "assign_key": "Assign",
+        "other_mod": "Other keys (optional)",
+        "assign_key": "Add Key",
         "clear_mod": "Clear",
         "mod_label": "Modifier:",
         "desc_label": "Desc:",
@@ -89,7 +99,14 @@ TR = {
         "load": "Load",
         "export": "Export",
         "enter_name": "Enter Name:",
-        "del_confirm": "Are you sure you want to delete?"
+        "del_confirm": "Delete profile '{0}'? This cannot be undone.",
+        "overwrite_shortcut": "[{0}] already has a description.\n\nCurrent: {1}\n\nReplace it?",
+        "overwrite_profile": "Profile '{0}' already exists. Replace it with the loaded file?",
+        "profile_exists": "Profile '{0}' already exists.",
+        "bad_name": "This name cannot be used for a profile: {0}",
+        "bad_profile": "Could not read the profile file: {0}",
+        "bad_layout": "Could not read the layout file: {0}",
+        "file_error": "The file operation failed.\n{0}"
     }
 }
 
@@ -98,12 +115,50 @@ def tr(key):
     return TR.get(LANG, TR["ko"]).get(key, key)
 
 
+MODIFIERS = ("ctrl", "alt", "shift", "win")
+
+
+def split_combo(combo):
+    """"ctrl+shift+p"를 키 이름 목록으로 나눈다. "ctrl++"처럼 + 키가 든 조합도 나눈다."""
+    return re.findall(r"(?:^|\+)(\+|[^+]+)", combo)
+
+
+def join_combo(keys):
+    def order(k):
+        if k in MODIFIERS:
+            return MODIFIERS.index(k), k
+        return len(MODIFIERS) + (len(k) == 1), k
+
+    return "+".join(sorted(set(keys), key=order))
+
+
+def combo_text(combo):
+    return " + ".join(k.upper() for k in split_combo(combo))
+
+
+def base_key(key):
+    """왼쪽, 오른쪽 구분을 뗀다. (ctrl_l -> ctrl)"""
+    return key.split("_")[0] if "_" in key and key != "_" else key
+
+
 # Windows에서는 Ctrl을 누른 채 글자 키를 누르면 key.char가 제어 문자나 None으로 들어온다.
 # 그래서 글자, 숫자, 기호 키는 가상 키 코드로 이름을 정한다. (기호는 US/한국어 배열 기준)
 WIN_SYMBOL_KEYS = {
     0xBA: ";", 0xBB: "=", 0xBC: ",", 0xBD: "-", 0xBE: ".", 0xBF: "/",
-    0xC0: "`", 0xDB: "[", 0xDC: "\\", 0xDD: "]", 0xDE: "'"
+    0xC0: "`", 0xDB: "[", 0xDC: "\\", 0xDD: "]", 0xDE: "'",
+    0x6A: "*", 0x6B: "+", 0x6D: "-", 0x6E: ".", 0x6F: "/"  # 숫자 키패드
 }
+WIN_MODIFIER_VK = {
+    "ctrl_l": 0xA2, "ctrl_r": 0xA3, "shift_l": 0xA0, "shift_r": 0xA1,
+    "alt_l": 0xA4, "alt_r": 0xA5, "win_l": 0x5B, "win_r": 0x5C
+}
+
+
+def is_modifier_down(name):
+    """조합키가 실제로 눌려 있는지 확인한다. 확인할 수 없는 환경에서는 눌린 것으로 본다."""
+    if sys.platform != "win32" or name not in WIN_MODIFIER_VK:
+        return True
+    return bool(ctypes.windll.user32.GetAsyncKeyState(WIN_MODIFIER_VK[name]) & 0x8000)
 
 
 def key_to_name(key):
@@ -111,6 +166,8 @@ def key_to_name(key):
     if sys.platform == "win32" and vk is not None:
         if 0x30 <= vk <= 0x39 or 0x41 <= vk <= 0x5A:
             return chr(vk).lower()
+        if 0x60 <= vk <= 0x69:
+            return str(vk - 0x60)
         if vk in WIN_SYMBOL_KEYS:
             return WIN_SYMBOL_KEYS[vk]
     char = getattr(key, "char", None)
@@ -121,9 +178,17 @@ class KeyListenerThread(QThread):
     key_pressed = pyqtSignal(str)
     key_released = pyqtSignal(str)
 
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.listener = keyboard.Listener(on_press=self.on_press, on_release=self.on_release)
+
     def run(self):
-        with keyboard.Listener(on_press=self.on_press, on_release=self.on_release) as listener:
-            listener.join()
+        with self.listener:
+            self.listener.join()
+
+    def stop(self):
+        self.listener.stop()
+        self.wait(2000)
 
     def on_press(self, key):
         self.key_pressed.emit(key_to_name(key))
@@ -203,11 +268,17 @@ class SettingsDialog(QDialog):
             self.buttons[key] = btn
             row += 1
 
+    def save(self):
+        try:
+            settings_manager.save_settings(self.settings)
+        except OSError as e:
+            QMessageBox.warning(self, tr("warn"), tr("file_error").format(e))
+
     def change_lang(self, text):
         global LANG
         LANG = "ko" if text == "한국어" else "en"
         self.settings["lang"] = LANG
-        settings_manager.save_settings(self.settings)
+        self.save()
         if self.parent():
             self.parent().update_ui_texts()
 
@@ -216,7 +287,7 @@ class SettingsDialog(QDialog):
         if color.isValid():
             self.settings[key] = color.name()
             self.buttons[key].setStyleSheet(f"background-color: {color.name()};")
-            settings_manager.save_settings(self.settings)
+            self.save()
             if self.parent(): self.parent().refresh_all_keys()
 
 
@@ -228,6 +299,7 @@ class ShortcutEditDialog(QDialog):
         self.key_id = key_id.lower().strip()
         self.shortcuts_data = shortcuts_data.copy()
         self.capture_requested = False
+        self.selected_combo = None
 
         self.layout = QVBoxLayout(self)
 
@@ -257,7 +329,6 @@ class ShortcutEditDialog(QDialog):
         mod_layout.addLayout(mod_btn_layout)
 
         self.desc_input = QLineEdit(preset_desc if preset_desc else "")
-        self.desc_input.returnPressed.connect(self.accept_and_save)
 
         form_layout.addRow(tr("mod_label"), mod_layout)
         form_layout.addRow(tr("desc_label"), self.desc_input)
@@ -282,26 +353,19 @@ class ShortcutEditDialog(QDialog):
 
         self.refresh_list()
 
-    def get_priority(self, k):
-        if 'ctrl' in k: return 1
-        if 'alt' in k: return 2
-        if 'shift' in k: return 3
-        if 'win' in k: return 4
-        if len(k) > 1: return 5
-        return 6
-
-    def format_shortcut_key(self, key1, key2=""):
-        keys = [k for k in [key1, key2] if k]
-        keys.sort(key=lambda x: (self.get_priority(x), x))
-        return "+".join(keys)
+    def keyPressEvent(self, event):
+        # 키 추가를 취소한 Esc를 계속 누르고 있어도 다시 열린 창이 닫히지 않게 한다.
+        if event.isAutoRepeat() and event.key() in (Qt.Key.Key_Escape, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            return
+        super().keyPressEvent(event)
 
     def refresh_list(self):
         self.list_widget.clear()
         for dict_key, info in self.shortcuts_data.items():
-            keys_in_combo = dict_key.split('+')
+            keys_in_combo = split_combo(dict_key)
             if self.key_id in keys_in_combo:
                 desc = info.get("desc", "")
-                display_text = f"[{' + '.join(k.upper() for k in keys_in_combo)}] {desc}"
+                display_text = f"[{combo_text(dict_key)}] {desc}"
                 item = QListWidgetItem(display_text)
                 item.setData(Qt.ItemDataRole.UserRole, dict_key)
                 self.list_widget.addItem(item)
@@ -309,26 +373,43 @@ class ShortcutEditDialog(QDialog):
     def on_item_clicked(self, item):
         dict_key = item.data(Qt.ItemDataRole.UserRole)
         info = self.shortcuts_data.get(dict_key, {})
-        keys_in_combo = dict_key.split('+')
+        keys_in_combo = split_combo(dict_key)
         other_keys = [k for k in keys_in_combo if k != self.key_id]
 
-        self.mod_input.setText(other_keys[0] if other_keys else "")
+        self.selected_combo = dict_key
+        self.mod_input.setText(join_combo(other_keys))
         self.desc_input.setText(info.get("desc", ""))
 
-    def add_or_update(self):
-        raw_mod = self.mod_input.text().lower().strip()
-        other_key = raw_mod.split('_')[0] if '_' in raw_mod else raw_mod
+    def store_input(self):
+        """입력한 조합을 목록에 넣는다. 덮어쓰기를 거절하면 False를 돌려준다."""
         desc = self.desc_input.text().strip()
+        dict_key = join_combo([self.key_id] + split_combo(self.mod_input.text()))
+        # 직접 만든 프로필은 키 순서가 다를 수 있으므로, 같은 조합이 있으면 그 이름을 쓴다.
+        keys = set(split_combo(dict_key))
+        dict_key = next((k for k in self.shortcuts_data if set(split_combo(k)) == keys), dict_key)
+        old_desc = self.shortcuts_data.get(dict_key, {}).get("desc", "")
+        # 목록에서 골라 고치는 중인 조합은 묻지 않는다.
+        if old_desc and old_desc != desc and dict_key != self.selected_combo:
+            reply = QMessageBox.question(self, tr("warn"),
+                                         tr("overwrite_shortcut").format(combo_text(dict_key), old_desc),
+                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            if reply != QMessageBox.StandardButton.Yes:
+                return False
+        self.shortcuts_data[dict_key] = {**self.shortcuts_data.get(dict_key, {}), "desc": desc}
+        return True
 
-        if not desc:
-            QMessageBox.warning(self, tr("warn"), tr("warn_msg2"))
-            return
-
-        dict_key = self.format_shortcut_key(self.key_id, other_key)
-        self.shortcuts_data[dict_key] = {"desc": desc}
-        self.refresh_list()
+    def clear_input(self):
+        self.selected_combo = None
         self.mod_input.clear()
         self.desc_input.clear()
+
+    def add_or_update(self):
+        if not self.desc_input.text().strip():
+            QMessageBox.warning(self, tr("warn"), tr("warn_msg2"))
+            return
+        if self.store_input():
+            self.refresh_list()
+            self.clear_input()
 
     def delete_selected(self):
         item = self.list_widget.currentItem()
@@ -337,17 +418,11 @@ class ShortcutEditDialog(QDialog):
             if dict_key in self.shortcuts_data:
                 del self.shortcuts_data[dict_key]
             self.refresh_list()
-            self.mod_input.clear()
-            self.desc_input.clear()
+            self.clear_input()
 
     def accept_and_save(self):
-        raw_mod = self.mod_input.text().lower().strip()
-        other_key = raw_mod.split('_')[0] if '_' in raw_mod else raw_mod
-        desc = self.desc_input.text().strip()
-
-        if desc:
-            dict_key = self.format_shortcut_key(self.key_id, other_key)
-            self.shortcuts_data[dict_key] = {"desc": desc}
+        if self.desc_input.text().strip() and not self.store_input():
+            return
         self.accept()
 
     def request_capture(self):
@@ -370,39 +445,97 @@ class ProfileManagerDialog(QDialog):
             btn.clicked.connect(func)
             self.layout.addWidget(btn)
 
-    def refresh_combo(self):
+    def refresh_combo(self, select=None, reload_profile=None):
+        app = self.parent()
+        select = select or self.combo.currentData() or (app and app.loaded_profile)
         self.combo.clear()
-        profiles = profile_manager.get_profiles()
-        if profiles:
-            self.combo.addItems([p.replace('.json', '') for p in profiles])
-        else:
+        for name in profile_manager.get_profiles():
+            self.combo.addItem(name, name)
+        if not self.combo.count():
             self.combo.addItem(tr("no_profile"))
-        if self.parent(): self.parent().refresh_profile_combo()
+        self.combo.setCurrentIndex(max(self.combo.findData(select), 0))
+        if app: app.refresh_profile_combo(reload_profile)
+
+    def show_error(self, key, detail):
+        QMessageBox.warning(self, tr("warn"), tr(key).format(detail))
 
     def new_profile(self):
         text, ok = QInputDialog.getText(self, tr("new"), tr("enter_name"))
-        if ok and text:
-            profile_manager.create_profile(text)
-            self.refresh_combo()
+        name = text.strip()
+        if not ok or not name:
+            return
+        if not profile_manager.is_valid_name(name):
+            self.show_error("bad_name", name)
+            return
+        try:
+            if not profile_manager.create_profile(name):
+                self.show_error("profile_exists", name)
+                return
+        except OSError as e:
+            self.show_error("file_error", e)
+            return
+        self.refresh_combo(select=name)
 
     def del_profile(self):
-        target = self.combo.currentText()
-        if target and target != tr("no_profile") and QMessageBox.question(self, tr("delete"), tr("del_confirm"),
-                                                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
-            profile_manager.delete_profile(target)
+        target = self.combo.currentData()
+        if target and QMessageBox.question(self, tr("delete"), tr("del_confirm").format(target),
+                                           QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            try:
+                profile_manager.delete_profile(target)
+            except OSError as e:
+                self.show_error("file_error", e)
+                return
+            app = self.parent()
+            if app and app.loaded_profile == target:
+                app.clear_modified()
             self.refresh_combo()
 
     def load_profile_external(self):
         fname, _ = QFileDialog.getOpenFileName(self, tr("load"), '', 'JSON Files (*.json)')
-        if fname:
-            shutil.copy(fname, "profiles/")
-            self.refresh_combo()
+        if not fname:
+            return
+        try:
+            data = profile_manager.read_profile(fname)
+        except (OSError, ValueError):
+            self.show_error("bad_profile", fname)
+            return
+        name = os.path.splitext(os.path.basename(fname))[0]
+        # Windows는 파일 이름의 대소문자를 구분하지 않으므로 이미 있는 이름을 그대로 쓴다.
+        name = next((p for p in profile_manager.get_profiles()
+                     if os.path.normcase(p) == os.path.normcase(name)), name)
+        dest = profile_manager.profile_path(name)
+        if os.path.exists(dest):
+            if os.path.samefile(fname, dest):
+                return
+            if QMessageBox.question(self, tr("load"), tr("overwrite_profile").format(name),
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+        try:
+            profile_manager.write_profile(dest, data)
+        except OSError as e:
+            self.show_error("file_error", e)
+            return
+        self.refresh_combo(select=name, reload_profile=name)
 
     def export_profile(self):
-        target = self.combo.currentText()
-        if target and target != tr("no_profile"):
-            fname, _ = QFileDialog.getSaveFileName(self, tr("export"), f'{target}.json', 'JSON Files (*.json)')
-            if fname: profile_manager.export_profile(target, fname)
+        target = self.combo.currentData()
+        if not target:
+            return
+        fname, _ = QFileDialog.getSaveFileName(self, tr("export"), f'{target}.json', 'JSON Files (*.json)')
+        if not fname:
+            return
+        app = self.parent()
+        try:
+            # 열려 있는 프로필은 아직 저장하지 않은 수정까지 내보낸다.
+            if app and app.loaded_profile == target:
+                data = app.current_profile_data
+            else:
+                data = profile_manager.read_profile(profile_manager.profile_path(target))
+            profile_manager.write_profile(fname, data)
+        except OSError as e:
+            self.show_error("file_error", e)
+        except ValueError:
+            self.show_error("bad_profile", target)
 
 
 class KeyboardApp(QWidget):
@@ -411,12 +544,12 @@ class KeyboardApp(QWidget):
     def __init__(self):
         super().__init__()
         self.resize(1100, 450)
-        os.makedirs("layouts", exist_ok=True)
+        os.makedirs(LAYOUT_DIR, exist_ok=True)
         self.settings = global_settings
         self.main_layout = QVBoxLayout(self)
         self.control_layout = QHBoxLayout()
         self.current_profile_data = {"shortcuts": {}}
-        self.combo_data = {}
+        self.loaded_profile = None  # current_profile_data가 어느 프로필의 것인지
         self.pressed_keys = set()
         self.buttons = []
         self.is_modified = False
@@ -428,13 +561,12 @@ class KeyboardApp(QWidget):
         self.capture_completed.connect(self.finish_capture)
 
         self.layout_combo = QComboBox()
-        self.load_combo_items(self.layout_combo, "layouts")
+        self.load_combo_items(self.layout_combo, LAYOUT_DIR)
         self.layout_combo.currentTextChanged.connect(self.draw_keyboard)
         self.control_layout.addWidget(self.layout_combo)
 
         self.profile_combo = QComboBox()
-        self.refresh_profile_combo()
-        self.profile_combo.currentTextChanged.connect(self.load_current_profile)
+        self.profile_combo.currentIndexChanged.connect(self.on_profile_selected)
         self.control_layout.addWidget(self.profile_combo)
 
         self.btn_manage = QPushButton()
@@ -468,6 +600,7 @@ class KeyboardApp(QWidget):
 
         self.main_layout.addLayout(bottom_layout)
 
+        self.refresh_profile_combo()
         self.update_ui_texts()
         self.draw_keyboard()
 
@@ -482,78 +615,87 @@ class KeyboardApp(QWidget):
         self.btn_settings.setText(tr("color_setting"))
         self.description_label.setText(tr("default_desc"))
         self.btn_global_save.setText(tr("save_btn"))
+        if self.profile_combo.currentData() is None:
+            self.profile_combo.setItemText(0, tr("no_profile"))
 
     def mark_as_modified(self):
         self.is_modified = True
         self.btn_global_save.setEnabled(True)
 
+    def clear_modified(self):
+        self.is_modified = False
+        self.btn_global_save.setEnabled(False)
+
     def save_profile_data(self):
-        profile_name = self.profile_combo.currentText()
-        if profile_name and profile_name != tr("no_profile"):
-            filepath = os.path.join("profiles", f"{profile_name}.json")
-            with open(filepath, 'w', encoding='utf-8') as f:
-                json.dump(self.current_profile_data, f, indent=4, ensure_ascii=False)
-            self.is_modified = False
-            self.btn_global_save.setEnabled(False)
+        """열려 있는 프로필을 저장한다. 실패하면 False를 돌려준다."""
+        if not self.loaded_profile:
+            return False
+        try:
+            profile_manager.write_profile(profile_manager.profile_path(self.loaded_profile), self.current_profile_data)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, tr("warn"), tr("file_error").format(e))
+            return False
+        self.clear_modified()
+        return True
+
+    def confirm_unsaved(self, message):
+        """저장하지 않은 수정이 있으면 묻는다. 계속 진행해도 되면 True를 돌려준다."""
+        if not self.is_modified:
+            return True
+        reply = QMessageBox.question(self, tr("save_confirm"), message,
+                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel)
+        if reply == QMessageBox.StandardButton.Yes:
+            return self.save_profile_data()
+        return reply == QMessageBox.StandardButton.No
 
     def closeEvent(self, event):
-        if self.is_modified:
-            reply = QMessageBox.question(self, tr("save_confirm"), tr("unsaved_msg"),
-                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel)
-            if reply == QMessageBox.StandardButton.Yes:
-                self.save_profile_data()
-                event.accept()
-            elif reply == QMessageBox.StandardButton.No:
-                event.accept()
-            else:
-                event.ignore()
-        else:
+        if self.confirm_unsaved(tr("unsaved_msg")):
+            self.listener_thread.stop()
             event.accept()
+        else:
+            event.ignore()
 
-    def sync_profile_data(self):
-        self.combo_data.clear()
-        shortcuts = self.current_profile_data.get("shortcuts", {})
-        for dict_key in shortcuts.keys():
-            parts = dict_key.split('+')
-            if len(parts) > 1:
-                for i, p in enumerate(parts):
-                    others = parts[:i] + parts[i + 1:]
-                    if p not in self.combo_data:
-                        self.combo_data[p] = []
-                    self.combo_data[p].extend(others)
-        self.apply_profile_colors()
+    def select_profile(self, name):
+        """신호를 보내지 않고 콤보 상자의 선택만 바꾼다."""
+        self.profile_combo.blockSignals(True)
+        self.profile_combo.setCurrentIndex(max(self.profile_combo.findData(name), 0))
+        self.profile_combo.blockSignals(False)
+
+    def on_profile_selected(self):
+        if self.profile_combo.currentData() == self.loaded_profile:
+            return
+        if self.confirm_unsaved(tr("modified_msg")):
+            self.load_current_profile()
+        else:
+            self.select_profile(self.loaded_profile)
+
+    def cancel_capture(self):
+        if self.is_capturing:
+            self.is_capturing = False
+            self.description_label.setText(tr("default_desc"))
 
     def load_current_profile(self):
-        if self.is_modified:
-            reply = QMessageBox.question(self, tr("save_confirm"), tr("modified_msg"),
-                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-            if reply == QMessageBox.StandardButton.Yes:
-                self.save_profile_data()
-            self.is_modified = False
-            self.btn_global_save.setEnabled(False)
-
-        profile_name = self.profile_combo.currentText()
+        self.cancel_capture()
+        self.clear_modified()
         self.current_profile_data = {"shortcuts": {}}
+        self.loaded_profile = None
 
-        if profile_name and profile_name != tr("no_profile"):
-            filepath = os.path.join("profiles", f"{profile_name}.json")
-            if os.path.exists(filepath):
-                try:
-                    with open(filepath, 'r', encoding='utf-8') as f:
-                        self.current_profile_data = json.load(f)
-                        if isinstance(self.current_profile_data.get("shortcuts"), list):
-                            self.current_profile_data["shortcuts"] = {}
-                except:
-                    pass
+        name = self.profile_combo.currentData()
+        if name:
+            try:
+                self.current_profile_data = profile_manager.read_profile(profile_manager.profile_path(name))
+                self.loaded_profile = name
+            except (OSError, ValueError):
+                QMessageBox.warning(self, tr("warn"), tr("bad_profile").format(name))
 
-        self.sync_profile_data()
+        self.apply_profile_colors()
 
     def apply_profile_colors(self):
         shortcuts = self.current_profile_data.get("shortcuts", {})
         for btn in self.buttons:
             is_saved = False
             for dict_key in shortcuts.keys():
-                parts = dict_key.split('+')
+                parts = split_combo(dict_key)
                 if len(parts) == 1 and self.is_key_match(parts[0], btn):
                     is_saved = True
                     break
@@ -568,12 +710,24 @@ class KeyboardApp(QWidget):
         files = [f for f in os.listdir(folder) if f.endswith('.json')]
         combo.addItems(files) if files else combo.addItem(tr("no_file"))
 
-    def refresh_profile_combo(self):
+    def refresh_profile_combo(self, reload_profile=None):
+        """목록을 다시 읽는다. 열려 있던 프로필은 그대로 두고, 없어졌거나 파일이 바뀌었을 때만 새로 읽는다."""
+        self.profile_combo.blockSignals(True)
         self.profile_combo.clear()
-        profiles = profile_manager.get_profiles()
-        self.profile_combo.addItems(
-            [p.replace('.json', '') for p in profiles]) if profiles else self.profile_combo.addItem(tr("no_profile"))
-        self.load_current_profile()
+        names = profile_manager.get_profiles()
+        # 수정 중인 프로필의 파일이 밖에서 없어졌으면, 다시 저장할 수 있게 목록에 남긴다.
+        if self.is_modified and self.loaded_profile not in names:
+            names.append(self.loaded_profile)
+        for name in names:
+            self.profile_combo.addItem(name, name)
+        if not self.profile_combo.count():
+            self.profile_combo.addItem(tr("no_profile"))
+        self.profile_combo.blockSignals(False)
+
+        self.select_profile(self.loaded_profile)
+        if (self.loaded_profile is None or self.loaded_profile == reload_profile
+                or self.profile_combo.currentData() != self.loaded_profile):
+            self.load_current_profile()
 
     def handle_left_click(self, key_id):
         if self.is_capturing:
@@ -582,11 +736,32 @@ class KeyboardApp(QWidget):
     def finish_capture(self, k_str):
         if self.is_capturing:
             self.is_capturing = False
-            if k_str == "esc":
-                self.open_edit_dialog(self.capture_target_key, self.capture_temp_desc, self.capture_temp_mod)
-            else:
-                mod_base = k_str.split('_')[0] if '_' in k_str else k_str
-                self.open_edit_dialog(self.capture_target_key, self.capture_temp_desc, mod_base)
+            keys = split_combo(self.capture_temp_mod)
+            if k_str != "esc":
+                new_key = base_key(k_str)
+                if new_key != self.capture_target_key:
+                    keys.append(new_key)
+            self.description_label.setText(tr("default_desc"))
+            self.open_edit_dialog(self.capture_target_key, self.capture_temp_desc, join_combo(keys))
+
+    @staticmethod
+    def parse_layout(rows):
+        """배열 파일의 내용을 (이름, x, y, 너비, 높이) 목록으로 바꾼다."""
+        keys = []
+        y = 0.0
+        for row in rows:
+            x, w, h = 0.0, 1.0, 1.0
+            for item in row:
+                if isinstance(item, dict):
+                    x += float(item.get("x", 0.0))
+                    y += float(item.get("y", 0.0))
+                    w, h = float(item.get("w", 1.0)), float(item.get("h", 1.0))
+                elif isinstance(item, str):
+                    keys.append((item, x, y, w, h))
+                    x += w
+                    w, h = 1.0, 1.0
+            y += 1.0
+        return keys
 
     def draw_keyboard(self):
         for child in self.keyboard_area.children():
@@ -595,29 +770,19 @@ class KeyboardApp(QWidget):
         selected_file = self.layout_combo.currentText()
         if not selected_file or selected_file == tr("no_file"): return
         try:
-            with open(os.path.join("layouts", selected_file), 'r', encoding='utf-8') as f:
-                kle_data = json.load(f)
-        except:
+            with open(os.path.join(LAYOUT_DIR, selected_file), 'r', encoding='utf-8-sig') as f:
+                keys = self.parse_layout(json.load(f))
+        except (OSError, ValueError, TypeError, AttributeError):
+            QMessageBox.warning(self, tr("warn"), tr("bad_layout").format(selected_file))
             return
 
-        current_y = 0.0
-        for row in kle_data:
-            current_x, w, h = 0.0, 1.0, 1.0
-            for item in row:
-                if isinstance(item, dict):
-                    current_x += item.get("x", 0.0)
-                    current_y += item.get("y", 0.0)
-                    w, h = item.get("w", 1.0), item.get("h", 1.0)
-                elif isinstance(item, str):
-                    btn = KeyButton(item, current_x, current_y, w, h, self.settings, self.keyboard_area)
-                    btn.assigned_id = btn.label_id
-                    btn.show()
-                    btn.right_clicked.connect(self.open_edit_dialog)
-                    btn.left_clicked.connect(self.handle_left_click)
-                    self.buttons.append(btn)
-                    current_x += w
-                    w, h = 1.0, 1.0
-            current_y += 1.0
+        for label, x, y, w, h in keys:
+            btn = KeyButton(label, x, y, w, h, self.settings, self.keyboard_area)
+            btn.assigned_id = btn.label_id
+            btn.show()
+            btn.right_clicked.connect(self.open_edit_dialog)
+            btn.left_clicked.connect(self.handle_left_click)
+            self.buttons.append(btn)
 
         for modifier in ['ctrl', 'shift', 'alt', 'win']:
             mod_btns = [b for b in self.buttons if b.label_id == modifier]
@@ -626,7 +791,7 @@ class KeyboardApp(QWidget):
                 mod_btns[0].assigned_id = f"{modifier}_l"
                 mod_btns[-1].assigned_id = f"{modifier}_r"
 
-        self.load_current_profile()
+        self.apply_profile_colors()
 
     def normalize_key(self, k_str):
         k_str = k_str.lower().strip()
@@ -639,24 +804,28 @@ class KeyboardApp(QWidget):
             "print_screen": "prtsc",
             "scroll_lock": "scrlk",
             "cmd": "win_l",
-            "cmd_r": "win_r"
+            "cmd_r": "win_r",
+            "shift": "shift_l",
+            "alt_gr": "alt_r"
         }
-        for mod in ['ctrl', 'alt', 'shift', 'win']:
-            if mod in k_str: return k_str
         return mapping.get(k_str, k_str)
 
     def update_keyboard_visuals(self):
         for btn in self.buttons:
             btn.update_style()
 
-        active_bases = {k.split('_')[0] if '_' in k else k for k in self.pressed_keys}
+        active = {base_key(k) for k in self.pressed_keys}
+        # Ctrl+Shift를 누르고 있으면 둘 다 들어간 조합만 보여 준다.
+        held = active & set(MODIFIERS) or active
+        targets = set()
+        for dict_key in self.current_profile_data["shortcuts"]:
+            keys = set(split_combo(dict_key))
+            if len(keys) > 1 and (held <= keys if held & set(MODIFIERS) else held & keys):
+                targets |= keys - active
 
-        for base_key in active_bases:
-            targets = self.combo_data.get(base_key, [])
-            for target in targets:
-                for btn in self.buttons:
-                    if self.is_key_match(target, btn):
-                        btn.set_multi_style()
+        for btn in self.buttons:
+            if any(self.is_key_match(target, btn) for target in targets):
+                btn.set_multi_style()
 
         for pressed in self.pressed_keys:
             for btn in self.buttons:
@@ -670,6 +839,10 @@ class KeyboardApp(QWidget):
             self.capture_completed.emit(k_str)
             return
 
+        # 잠금 화면(Win+L)처럼 키를 뗀 신호를 못 받은 경우, 눌린 채 남은 키를 지운다.
+        if any(not is_modifier_down(k) for k in self.pressed_keys if k != k_str):
+            self.pressed_keys.clear()
+
         if k_str in self.pressed_keys:
             return
         self.pressed_keys.add(k_str)
@@ -677,20 +850,20 @@ class KeyboardApp(QWidget):
         self.update_keyboard_visuals()
 
         shortcuts = self.current_profile_data.get("shortcuts", {})
-        active_bases = {k.split('_')[0] if '_' in k else k for k in self.pressed_keys}
+        active_bases = {base_key(k) for k in self.pressed_keys}
 
         best_match_desc = ""
         best_match_len = 0
         best_match_display = ""
 
         for dict_key, info in shortcuts.items():
-            keys_in_combo = dict_key.split('+')
+            keys_in_combo = split_combo(dict_key)
 
             if all(k in active_bases for k in keys_in_combo):
                 if len(keys_in_combo) > best_match_len:
                     best_match_len = len(keys_in_combo)
                     best_match_desc = info.get("desc", "")
-                    best_match_display = f"[{' + '.join(k.upper() for k in keys_in_combo)}] {best_match_desc}"
+                    best_match_display = f"[{combo_text(dict_key)}] {best_match_desc}"
 
         if best_match_display:
             self.description_label.setText(best_match_display)
@@ -698,9 +871,6 @@ class KeyboardApp(QWidget):
             self.description_label.setText(tr("default_desc"))
 
     def unhighlight_key(self, key_str):
-        if self.is_capturing:
-            return
-
         k_str = self.normalize_key(key_str)
         self.pressed_keys.discard(k_str)
         self.update_keyboard_visuals()
@@ -721,29 +891,25 @@ class KeyboardApp(QWidget):
     def open_edit_dialog(self, key_id, preset_desc=None, preset_mod=None):
         if self.is_capturing: return
 
-        profile_name = self.profile_combo.currentText()
-        if profile_name == tr("no_profile") or not profile_name:
+        if not self.loaded_profile:
             QMessageBox.warning(self, tr("warn"), tr("warn_msg1"))
             return
 
-        if "shortcuts" not in self.current_profile_data:
-            self.current_profile_data["shortcuts"] = {}
-
         dialog = ShortcutEditDialog(key_id, self.current_profile_data["shortcuts"], preset_mod, preset_desc, self)
-        result = dialog.exec()
+        dialog.exec()
+
+        # 창을 어떻게 닫았든 목록에서 추가하거나 지운 것은 남긴다.
+        if dialog.shortcuts_data != self.current_profile_data["shortcuts"]:
+            self.current_profile_data["shortcuts"] = dialog.shortcuts_data
+            self.mark_as_modified()
+            self.apply_profile_colors()
 
         if dialog.capture_requested:
             self.is_capturing = True
             self.capture_target_key = key_id
             self.capture_temp_desc = dialog.desc_input.text()
-            self.current_profile_data["shortcuts"] = dialog.shortcuts_data
+            self.capture_temp_mod = dialog.mod_input.text()
             self.description_label.setText(tr("capture_msg"))
-            return
-
-        if result == QDialog.DialogCode.Accepted:
-            self.current_profile_data["shortcuts"] = dialog.shortcuts_data
-            self.mark_as_modified()
-            self.sync_profile_data()
 
 
 if __name__ == '__main__':
