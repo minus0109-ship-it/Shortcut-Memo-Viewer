@@ -1,0 +1,67 @@
+{
+    "metadata": {
+        "app_name": "Excel",
+        "apps": [
+            "EXCEL.EXE"
+        ],
+        "detect_keys": true
+    },
+    "shortcuts": {
+        "f2": {
+            "desc": "셀 내용 고치기"
+        },
+        "f4": {
+            "desc": "$ 붙이기 / 마지막 작업 반복",
+            "pin": true
+        },
+        "ctrl+1": {
+            "desc": "셀 서식"
+        },
+        "ctrl+;": {
+            "desc": "오늘 날짜 넣기"
+        },
+        "ctrl+d": {
+            "desc": "위 셀 내용으로 채우기"
+        },
+        "ctrl+r": {
+            "desc": "왼쪽 셀 내용으로 채우기"
+        },
+        "ctrl+t": {
+            "desc": "표 만들기"
+        },
+        "ctrl+shift+l": {
+            "desc": "필터 켜고 끄기",
+            "pin": true
+        },
+        "alt+=": {
+            "desc": "자동 합계"
+        },
+        "alt+enter": {
+            "desc": "셀 안에서 줄 바꾸기"
+        },
+        "ctrl+down": {
+            "desc": "데이터 끝으로 이동"
+        },
+        "ctrl+shift+down": {
+            "desc": "데이터 끝까지 선택"
+        },
+        "ctrl+space": {
+            "desc": "열 전체 선택"
+        },
+        "shift+space": {
+            "desc": "행 전체 선택"
+        },
+        "ctrl+home": {
+            "desc": "첫 셀로 이동"
+        },
+        "ctrl+f": {
+            "desc": "찾기"
+        },
+        "ctrl+h": {
+            "desc": "바꾸기"
+        },
+        "ctrl+s": {
+            "desc": "저장"
+        }
+    }
+}

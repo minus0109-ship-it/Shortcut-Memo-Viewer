@@ -1,0 +1,76 @@
+{
+    "metadata": {
+        "app_name": "웹 브라우저",
+        "apps": [
+            "chrome.exe",
+            "msedge.exe",
+            "whale.exe",
+            "firefox.exe",
+            "brave.exe"
+        ],
+        "detect_keys": true
+    },
+    "shortcuts": {
+        "ctrl+t": {
+            "desc": "새 탭"
+        },
+        "ctrl+w": {
+            "desc": "탭 닫기"
+        },
+        "ctrl+shift+t": {
+            "desc": "닫은 탭 다시 열기",
+            "pin": true
+        },
+        "ctrl+tab": {
+            "desc": "다음 탭"
+        },
+        "ctrl+shift+tab": {
+            "desc": "이전 탭"
+        },
+        "ctrl+l": {
+            "desc": "주소창으로 가기"
+        },
+        "ctrl+f": {
+            "desc": "페이지에서 찾기"
+        },
+        "ctrl+r": {
+            "desc": "새로 고침"
+        },
+        "ctrl+shift+r": {
+            "desc": "캐시 없이 새로 고침"
+        },
+        "ctrl+n": {
+            "desc": "새 창"
+        },
+        "ctrl+d": {
+            "desc": "즐겨찾기에 추가"
+        },
+        "ctrl+h": {
+            "desc": "방문 기록"
+        },
+        "ctrl+j": {
+            "desc": "다운로드 목록"
+        },
+        "ctrl+=": {
+            "desc": "확대"
+        },
+        "ctrl+-": {
+            "desc": "축소"
+        },
+        "ctrl+0": {
+            "desc": "원래 크기"
+        },
+        "alt+left": {
+            "desc": "뒤로"
+        },
+        "alt+right": {
+            "desc": "앞으로"
+        },
+        "f11": {
+            "desc": "전체 화면"
+        },
+        "f12": {
+            "desc": "개발자 도구"
+        }
+    }
+}

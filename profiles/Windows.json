@@ -1,0 +1,82 @@
+{
+    "metadata": {
+        "app_name": "Windows",
+        "apps": [
+            "explorer.exe"
+        ],
+        "detect_keys": true
+    },
+    "shortcuts": {
+        "shift+win+s": {
+            "desc": "화면 일부 캡처",
+            "pin": true
+        },
+        "win+v": {
+            "desc": "클립보드 기록",
+            "pin": true
+        },
+        "win+e": {
+            "desc": "파일 탐색기 열기"
+        },
+        "win+d": {
+            "desc": "바탕 화면 보기"
+        },
+        "win+l": {
+            "desc": "컴퓨터 잠그기"
+        },
+        "win+.": {
+            "desc": "이모지와 기호 넣기"
+        },
+        "win+left": {
+            "desc": "창을 왼쪽 반에 붙이기"
+        },
+        "win+right": {
+            "desc": "창을 오른쪽 반에 붙이기"
+        },
+        "win+up": {
+            "desc": "창 최대화"
+        },
+        "win+tab": {
+            "desc": "작업 보기"
+        },
+        "shift+win+right": {
+            "desc": "창을 오른쪽 모니터로 옮기기"
+        },
+        "shift+win+left": {
+            "desc": "창을 왼쪽 모니터로 옮기기"
+        },
+        "ctrl+win+d": {
+            "desc": "새 가상 데스크톱"
+        },
+        "win+i": {
+            "desc": "Windows 설정"
+        },
+        "alt+tab": {
+            "desc": "다른 창으로 바꾸기"
+        },
+        "alt+f4": {
+            "desc": "창 닫기"
+        },
+        "ctrl+shift+esc": {
+            "desc": "작업 관리자"
+        },
+        "ctrl+c": {
+            "desc": "복사"
+        },
+        "ctrl+x": {
+            "desc": "잘라내기"
+        },
+        "ctrl+v": {
+            "desc": "붙여넣기"
+        },
+        "ctrl+z": {
+            "desc": "실행 취소"
+        },
+        "ctrl+a": {
+            "desc": "모두 선택"
+        },
+        "f2": {
+            "desc": "이름 바꾸기"
+        }
+    }
+}

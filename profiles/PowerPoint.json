@@ -1,0 +1,45 @@
+{
+    "metadata": {
+        "app_name": "PowerPoint",
+        "apps": [
+            "POWERPNT.EXE"
+        ],
+        "detect_keys": true
+    },
+    "shortcuts": {
+        "f5": {
+            "desc": "처음부터 슬라이드 쇼"
+        },
+        "shift+f5": {
+            "desc": "지금 슬라이드부터 쇼",
+            "pin": true
+        },
+        "ctrl+m": {
+            "desc": "새 슬라이드"
+        },
+        "ctrl+d": {
+            "desc": "선택한 것 복제"
+        },
+        "ctrl+g": {
+            "desc": "그룹으로 묶기"
+        },
+        "ctrl+shift+g": {
+            "desc": "그룹 풀기"
+        },
+        "ctrl+shift+c": {
+            "desc": "서식 복사"
+        },
+        "ctrl+shift+v": {
+            "desc": "서식 붙여넣기"
+        },
+        "ctrl+]": {
+            "desc": "글자 크게"
+        },
+        "ctrl+[": {
+            "desc": "글자 작게"
+        },
+        "ctrl+s": {
+            "desc": "저장"
+        }
+    }
+}
