@@ -25,7 +25,7 @@
 ### 누른 키는 어떻게 다루나
 
 * 누른 키를 저장하거나 인터넷으로 보내지 않습니다.
-* 다른 프로그램에서 치는 글자는 메모가 있는 키이거나 Ctrl, Alt, Win과 함께 누를 때만 표시합니다. 비밀번호 칸을 알아내는 기능은 없으므로, 화면을 공유할 때는 **일시 정지**를 누르세요.
+* 다른 프로그램에서 치는 글자는 메모가 있는 키이거나 Ctrl, Alt, Win과 함께 누를 때만 표시합니다. 글자가 아닌 한/영과 한자 키는 항상 표시합니다. 비밀번호 칸을 알아내는 기능은 없으므로, 화면을 공유할 때는 **일시 정지**를 누르세요.
 
 ### 게임에서 쓸 때
 
@@ -80,7 +80,7 @@ A Windows app for the shortcuts you keep forgetting. Write your own notes and se
 ### Privacy and games
 
 * Keys are never saved or sent anywhere.
-* Letters typed in other programs appear only if the key has a note or is pressed with Ctrl, Alt or Win. Password fields are not detected, so use **Pause** when you share your screen.
+* Letters typed in other programs appear only if the key has a note or is pressed with Ctrl, Alt or Win. The Hangul and Hanja keys type no letters, so they always appear. Password fields are not detected, so use **Pause** when you share your screen.
 * The guide can be hidden behind a game in exclusive fullscreen. Use borderless mode or a second monitor.
 * The app does not inject code or read game memory, but it has not been tested with every anti-cheat. Turn off **Read keys while this profile is open** to show notes without reading any keys.
 

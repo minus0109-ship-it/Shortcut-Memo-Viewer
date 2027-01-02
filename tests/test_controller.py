@@ -54,6 +54,22 @@ def test_plain_letters_from_other_apps_are_hidden(c):
     assert set(c.pressed) == {"shift_l"}
 
 
+@pytest.mark.parametrize("name", ["hangul", "hanja"])
+def test_korean_toggle_keys_are_shown_in_other_apps(c, name):
+    c.set_note("f9", "x")
+    c.on_press("f9", 1)
+    c.on_release("f9")
+    c.on_press(name, 1)
+    assert set(c.pressed) == {name} and c.last_combo == "f9"
+    c.on_press("x", 1)
+    assert set(c.pressed) == {name}
+    c.on_release(name)
+    assert not c.pressed
+    c.own_window_active = lambda: True
+    c.on_press(name, 1)
+    assert c.last_combo == name
+
+
 def test_letters_with_notes_or_ctrl_are_shown(c):
     c.set_note("e", "상호작용")
     c.on_press("e", 1)

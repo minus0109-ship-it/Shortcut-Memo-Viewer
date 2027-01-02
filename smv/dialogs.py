@@ -56,7 +56,7 @@ class CaptureField(QPushButton):
 
     # 키 읽기에서 부른다
     def key_pressed(self, name):
-        if name in self.ignored or (name in ("hangul", "hanja") and self.held):
+        if name in self.ignored or (name in keys.TOGGLES and self.held):
             return
         self.held.add(name)
         self.seen = set(self.held)

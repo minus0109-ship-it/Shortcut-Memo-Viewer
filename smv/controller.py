@@ -210,7 +210,7 @@ class Controller(QObject):
     def _should_show(self, name):
         """다른 앱에서 치는 글자는 메모가 있을 때만 보여 준다. 비밀번호가 화면에 드러나는 것을 줄인다."""
         base = keys.base_key(name)
-        if base in keys.MODIFIERS or self.settings["show_all_keys"] or self.held() & keys.STRONG:
+        if base in keys.MODIFIERS or base in keys.TOGGLES or self.settings["show_all_keys"] or self.held() & keys.STRONG:
             return True
         if self.own_window_active():
             return not self.typing_here()
@@ -236,7 +236,8 @@ class Controller(QObject):
         combo = keys.lookup(self.shortcuts, active, base)
         if combo:
             self.last_combo = combo
-        elif base not in keys.MODIFIERS:
+        elif base not in keys.MODIFIERS and (base not in keys.TOGGLES or self.own_window_active()):
+            # 다른 앱에서 글을 쓰다가 한/영을 눌러도 보고 있던 설명은 그대로 둔다.
             self.last_combo = keys.join_combo(active & set(keys.MODIFIERS) | {base})
         self._stuck_timer.start()
         if active <= keys.STRONG and self.settings["hold_ms"]:

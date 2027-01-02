@@ -4,6 +4,7 @@ import sys
 
 MODIFIERS = ("ctrl", "alt", "shift", "win")
 DISPLAY_ORDER = ("win", "ctrl", "alt", "shift")
+TOGGLES = {"hangul", "hanja"}         # 글자를 입력하지 않는 한국어 전환 키
 SIDES = {f"{m}_{s}" for m in MODIFIERS for s in "lr"}
 
 # 이름: 가상 키 코드. 글자와 숫자는 아래에서 더한다.
