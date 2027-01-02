@@ -7,7 +7,7 @@ a = Analysis(
 )
 DROP = ("opengl32sw.dll", "Qt6Pdf.dll", "Qt6Quick.dll", "Qt6Qml", "qpdf.dll")
 a.binaries = [b for b in a.binaries if not b[0].replace("\\", "/").split("/")[-1].startswith(DROP)]
-a.datas = [d for d in a.datas if "translations" not in d[0]]
+a.datas = [d for d in a.datas if "translations" not in d[0] or d[0].endswith("qtbase_ko.qm")]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, exclude_binaries=True, name="ShortcutMemoViewer", console=False, icon="assets/icon.ico")
 COLLECT(exe, a.binaries, a.datas, name="ShortcutMemoViewer")

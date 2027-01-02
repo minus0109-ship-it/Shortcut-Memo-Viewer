@@ -10,6 +10,8 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 SHELL_CLASSES = {"Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "MultitaskingViewFrame",
                  "XamlExplorerHostIslandWindow", "ForegroundStaging", "TaskSwitcherWnd",
                  "TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow"}
+SHELL_APPS = {"searchhost.exe", "searchapp.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe",
+              "lockapp.exe"}
 
 if IS_WINDOWS:
     import ctypes
@@ -69,7 +71,7 @@ def foreground_app():
     if name.value in SHELL_CLASSES:
         return None
     exe, elevated = process_info(pid.value)
-    return (exe, elevated) if exe else None
+    return (exe, elevated) if exe and exe.lower() not in SHELL_APPS else None
 
 
 def is_key_down(vk):
@@ -113,6 +115,19 @@ def autostart_enabled(name):
             return winreg.QueryValueEx(key, name)[0] == start_command()
     except OSError:
         return False
+
+
+def refresh_autostart(name):
+    """새 폴더에 푼 새 버전을 켜면, 켜 둔 자동 시작도 이 실행 파일로 바꾼다. 꺼져 있으면 그대로 둔다."""
+    if not IS_WINDOWS or not getattr(sys, "frozen", False) or os.environ.get("SMV_DATA_DIR"):
+        return
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            current = winreg.QueryValueEx(key, name)[0]
+        if current != start_command():
+            set_autostart(name, True)
+    except OSError:
+        pass
 
 
 def set_autostart(name, enabled):

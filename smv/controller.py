@@ -8,6 +8,7 @@ from . import keys, winapi
 from .store import is_valid_name
 
 HOTKEY_IDS = {"hotkey_overlay": 1, "hotkey_add": 2}
+NAVIGATION = {"tab", "space", "enter"}
 
 
 class KeyReader(QObject):
@@ -238,7 +239,9 @@ class Controller(QObject):
             self.last_combo = combo
         elif base not in keys.MODIFIERS and (base not in keys.TOGGLES or self.own_window_active()):
             # 다른 앱에서 글을 쓰다가 한/영을 눌러도 보고 있던 설명은 그대로 둔다.
-            self.last_combo = keys.join_combo(active & set(keys.MODIFIERS) | {base})
+            # 이 앱에서 Tab과 Space로 버튼까지 갈 때도 고치려던 단축키가 바뀌지 않게 한다.
+            if not (base in NAVIGATION and not active & keys.STRONG and self.own_window_active()):
+                self.last_combo = keys.join_combo(active & set(keys.MODIFIERS) | {base})
         self._stuck_timer.start()
         if active <= keys.STRONG and self.settings["hold_ms"]:
             self._hold_timer.start(self.settings["hold_ms"])
@@ -433,7 +436,8 @@ class Controller(QObject):
                     self.update_reader()
                 if name != self.profile:
                     self.open_profile(name)
-                self.message.emit("undone", False)
+                done = f"undone_profile|{name}" if whole else f"undone|{name}|" + "\n".join(changes)
+                self.message.emit(done, bool(self._undo))
             return
 
     def save_profile(self, old_name, name, apps, detect_keys):
@@ -473,9 +477,25 @@ class Controller(QObject):
                 continue
         self.open_profile(name)
         self.refresh_profiles()
+        self.moved_from = moved
         if moved:
             self.message.emit(f"links_moved|{moved}|{name}", False)
         return None
+
+    def link_apps(self, name, apps):
+        """이미 있는 프로필에 앱을 더 연결한다."""
+        try:
+            meta = self.store.load(name)["metadata"]
+        except (OSError, ValueError):
+            self.report("bad_profile", name)
+            return False
+        known = {a.lower() for a in meta["apps"]}
+        new = [a for a in apps if a.lower() not in known]
+        if self.save_profile(name, name, meta["apps"] + new, meta["detect_keys"]) is not None:
+            return False
+        if not self.moved_from:       # 다른 프로필에서 옮겨 왔다는 안내를 덮지 않는다.
+            self.message.emit(f"linked|{', '.join(apps)}|{name}", False)
+        return True
 
     def delete_profile(self, name):
         path = str(self.store.path(name))

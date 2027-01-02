@@ -5,7 +5,7 @@ import time
 import traceback
 from datetime import datetime
 
-from PyQt6.QtCore import QLockFile, QTimer
+from PyQt6.QtCore import QLibraryInfo, QLockFile, QTimer, QTranslator
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
@@ -19,9 +19,11 @@ from .store import APP_NAME, Store, data_dir
 
 
 class App:
+    translator = None       # Qt가 만드는 문구의 한국어. 하나만 만들어 쓴다.
+
     def __init__(self, qt, store):
         self.qt = qt
-        i18n.set_language(store.settings["lang"])
+        self.use_language(store.settings["lang"])
         self.c = Controller(store)
         self.language = i18n.lang()
         self.window = self.overlay = None
@@ -35,8 +37,19 @@ class App:
             self.tray.activated.connect(self.on_tray)
             self.tray.show()
 
+    def use_language(self, lang):
+        """화면 문구와, 확인 창의 예/아니요처럼 Qt가 만드는 문구의 언어를 함께 바꾼다."""
+        i18n.set_language(lang)
+        if App.translator is None:
+            App.translator = QTranslator()
+            App.translator.load("qtbase_ko", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath))
+        self.qt.removeTranslator(App.translator)
+        if i18n.lang() == "ko":
+            self.qt.installTranslator(App.translator)
+
     def build(self):
         self.window = MainWindow(self.c)
+        self.window.on_quit = self.quit
         self.window.on_hide_to_tray = self.hide_to_tray
         self.overlay = Overlay(self.c)
         if self.tray:
@@ -58,7 +71,7 @@ class App:
 
     def on_settings(self):
         """언어를 바꾸면 창을 새로 만든다."""
-        i18n.set_language(self.c.settings["lang"])
+        self.use_language(self.c.settings["lang"])
         if i18n.lang() != self.language:
             self.language = i18n.lang()
             QTimer.singleShot(0, self.rebuild)
@@ -84,13 +97,14 @@ class App:
             QTimer.singleShot(0, self.window.open_settings)
 
     def start(self, hidden=False):
+        winapi.refresh_autostart(APP_NAME)
         self.c.start()
         if not hidden or not self.tray:
             self.window.show()
             for name in sorted(self.c.unreadable):
                 QTimer.singleShot(0, lambda n=name: self.window.show_error("bad_profile", n))
         elif self.c.failed_hotkeys and winapi.IS_WINDOWS:
-            self.tray.showMessage(tr("app"), self.window.status.text(), theme.app_icon())
+            self.tray.showMessage(tr("app"), self.window.hotkey_problem(), theme.app_icon())
 
     def show_window(self):
         self.window.bring_to_front()

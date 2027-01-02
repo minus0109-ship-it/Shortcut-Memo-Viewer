@@ -85,7 +85,7 @@ def style_sheet(settings):
         background: {c['panel']}; border: 1px solid {c['control']}; border-radius: 6px;
         padding: 6px 12px; min-height: {max(20, px + 4)}px; }}
     QLineEdit {{ padding: 6px 10px; selection-background-color: {c['accent']};
-        selection-color: {c['accent_text']}; }}
+        selection-color: {c['accent_text']}; placeholder-text-color: {c['muted']}; }}
     QPushButton:hover, QToolButton:hover {{ background: {c['hover']}; }}
     QPushButton:focus, QToolButton:focus, QComboBox:focus, QLineEdit:focus, QListWidget:focus {{
         border: 2px solid {c['accent']}; padding: 5px 11px; }}
@@ -94,7 +94,8 @@ def style_sheet(settings):
         background: {c['accent']}; color: {c['accent_text']}; border-color: {c['accent']}; }}
     QPushButton#primary:focus, QPushButton:checked:focus, QToolButton:checked:focus {{ border: 2px solid {c['text']}; }}
     QPushButton:disabled, QToolButton:disabled {{ color: {c['muted']}; border-color: {c['line']}; }}
-    QToolButton::menu-indicator {{ image: none; }}
+    QPushButton#primary:disabled {{ background: {c['panel']}; color: {c['muted']}; border-color: {c['line']}; }}
+    QToolButton::menu-indicator, QPushButton::menu-indicator {{ image: none; }}
     QToolButton#small {{ padding: 2px; min-height: 18px; min-width: 24px; border-color: {c['line']}; }}
     QComboBox::drop-down {{ border: none; width: 28px; }}
     QComboBox::down-arrow {{ image: url("{assets}/arrow_{kind}.svg"); width: 16px; height: 16px; }}

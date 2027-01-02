@@ -1,7 +1,7 @@
 """단축키 편집, 프로필, 설정 창."""
 import re
 
-from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QFormLayout, QGridLayout, QHBoxLayout,
                              QLabel, QLineEdit, QPushButton, QScrollArea, QSlider, QVBoxLayout, QWidget)
@@ -10,14 +10,34 @@ from . import i18n, keys, store, theme, winapi
 from .i18n import tr
 
 
+def plain(text):
+    """버튼과 메뉴에서 &가 밑줄로 바뀌지 않게 한다."""
+    return text.replace("&", "&&")
+
+
+def grow(dialog):
+    """안내 문구가 늘어도 글자가 잘리지 않게 창을 아래로 키운다. 화면 밖으로는 나가지 않는다."""
+    if not dialog.isVisible():
+        return
+    dialog.layout().activate()
+    area = dialog.screen().availableGeometry()
+    need = min(dialog.layout().totalHeightForWidth(dialog.width()), area.height() - 40)
+    if need > dialog.height():
+        dialog.resize(dialog.width(), need)
+        frame = dialog.frameGeometry()
+        if frame.bottom() > area.bottom():
+            dialog.move(frame.x(), max(area.top(), area.bottom() + 1 - frame.height()))
+
+
 class CaptureField(QPushButton):
     """클릭하거나 초점을 받으면 누른 단축키를 받아 적는 칸."""
     captured = pyqtSignal(str)
 
-    def __init__(self, controller, combo="", auto=False, label="", keep=False, parent=None):
+    def __init__(self, controller, combo="", auto=False, label="", keep=False, empty="press_here", parent=None):
         super().__init__(parent)
         self.c = controller
         self.label = label
+        self.empty = empty        # 단축키가 없을 때 보일 문구
         self.keep = keep          # Win+V처럼 다른 창이 앞으로 나오는 단축키도 받아 적는지
         self.combo = combo
         self.auto = auto          # 초점만 받아도 바로 입력을 기다리는지
@@ -31,7 +51,7 @@ class CaptureField(QPushButton):
         if self.listening:
             self.setText(keys.combo_text(keys.join_combo(self.seen), i18n.lang()) if self.seen else tr("press_now"))
         else:
-            self.setText(keys.combo_text(self.combo, i18n.lang()) if self.combo else tr("press_here"))
+            self.setText(keys.combo_text(self.combo, i18n.lang()) if self.combo else tr(self.empty))
         self.setAccessibleName(f"{self.label}: {self.text()}")
 
     def set_combo(self, combo):
@@ -122,8 +142,7 @@ class NoteDialog(QDialog):
         self.target.setObjectName("muted")
         self.target.setWordWrap(True)
         top.addWidget(self.target, 1)
-        self.make_button = QPushButton(tr("make_profile"))
-        self.make_button.setToolTip(controller.app)
+        self.make_button = QPushButton(tr("make_profile", plain(controller.app)))
         self.make_button.setAutoDefault(False)
         self.make_button.clicked.connect(self.make_profile)
         self.make_button.setVisible(bool(controller.app) and not controller.app_linked and not existing)
@@ -153,11 +172,14 @@ class NoteDialog(QDialog):
         row.addWidget(self.key_box, 1)
         box.addLayout(row)
 
+        box.addWidget(QLabel(tr("desc")))
         self.desc = QLineEdit(self.shortcuts.get(combo, {}).get("desc", "") if combo else "")
         self.desc.setPlaceholderText(tr("desc_hint"))
         self.desc.setAccessibleName(tr("desc"))
         self.desc.textChanged.connect(self.refresh)
         box.addWidget(self.desc)
+        self.needed = ProfileDialog.hint(tr("desc_needed"))
+        box.addWidget(self.needed)
         self.pin = QCheckBox(tr("pin"))
         self.pin.setChecked(bool(self.shortcuts.get(combo, {}).get("pin")))
         box.addWidget(self.pin)
@@ -196,6 +218,7 @@ class NoteDialog(QDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
+        grow(self)
         if self.field.auto and not self.field.combo:
             self.field.begin()
 
@@ -265,8 +288,10 @@ class NoteDialog(QDialog):
         self.notice.setText(tr("exists", info.get("desc", "")) if clash else "")
         self.notice.setVisible(clash)
         ready = bool(combo and text)
+        self.needed.setVisible(bool(combo) and not text)
         self.save_button.setEnabled(ready)
         self.next_button.setEnabled(ready)
+        grow(self)
 
     def store_note(self):
         combo, text = self.field.combo, self.desc.text().strip()
@@ -331,8 +356,17 @@ class ProfileDialog(QDialog):
         box.addWidget(self.detect)
         box.addWidget(self.hint(tr("detect_hint")))
         self.notice = self.hint("")
+        self.notice.setTextFormat(Qt.TextFormat.PlainText)
         self.notice.setObjectName("warn")
         box.addWidget(self.notice)
+        self.link = QPushButton()
+        self.link.setAutoDefault(False)
+        self.link.clicked.connect(self.link_existing)
+        self.link.hide()
+        box.addWidget(self.link, 0, Qt.AlignmentFlag.AlignLeft)
+        self.name.textChanged.connect(self.link.hide)
+        self.apps.textChanged.connect(lambda: self.app_list() or self.link.hide())
+        self.detect.toggled.connect(lambda: self.link.isHidden() or self.offer_link())
         buttons = QHBoxLayout()
         buttons.addStretch(1)
         cancel = QPushButton(tr("cancel"))
@@ -346,6 +380,10 @@ class ProfileDialog(QDialog):
         buttons.addWidget(save)
         box.addLayout(buttons)
         self.name.selectAll()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        grow(self)
 
     @staticmethod
     def hint(text):
@@ -371,11 +409,38 @@ class ProfileDialog(QDialog):
 
     def save(self):
         name = self.name.text().strip()
+        self.link.hide()
+        if not name:
+            self.notice.setText(tr("name_needed"))
+            grow(self)
+            return
         problem = self.c.save_profile(self.old_name, name, self.app_list(), self.detect.isChecked())
         if problem is None:
             self.accept()
         elif problem:
             self.notice.setText(tr(problem, name))
+            if problem == "profile_exists" and not self.old_name and self.app_list():
+                self.existing = self.c.store.existing_name(name)
+                self.offer_link()
+            grow(self)
+
+    def offer_link(self):
+        """같은 이름의 프로필에 연결하는 버튼. 키 읽기 설정이 고른 것과 다르면 미리 알린다."""
+        text = tr("profile_exists", self.existing)
+        try:
+            detect = self.c.store.load(self.existing)["metadata"]["detect_keys"]
+        except (OSError, ValueError):
+            detect = self.detect.isChecked()
+        if detect != self.detect.isChecked():
+            text += "\n" + tr("link_keeps_on" if detect else "link_keeps_off")
+        self.notice.setText(text)
+        self.link.setText(tr("link_to", plain(self.existing)))
+        self.link.show()
+        grow(self)
+
+    def link_existing(self):
+        if self.app_list() and self.c.link_apps(self.existing, self.app_list()):
+            self.accept()
 
 
 class WheelGuard(QObject):
@@ -454,9 +519,33 @@ class SettingsDialog(QDialog):
         close.clicked.connect(self.accept)
         row.addWidget(close)
         outer.addLayout(row)
-        hint = page.sizeHint()
-        available = self.screen().availableGeometry()
-        self.resize(min(hint.width() + 40, available.width() - 80), min(hint.height() + 80, available.height() - 80))
+        self.page = page
+        self.fitted = None
+        self.fit()
+        # 글자 크기나 언어를 바꾸면 새 모양이 적용된 뒤에 창 크기를 다시 맞춘다.
+        self.fit_timer = QTimer(self, singleShot=True, interval=0)
+        self.fit_timer.timeout.connect(self.fit)
+        controller.settings_changed.connect(self.fit_timer.start)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.fit_timer.start()
+
+    def fit(self):
+        """내용이 가로로 잘리지 않게 창을 키운다. 줄이지는 않고, 화면 밖으로 나가지도 않는다."""
+        hint, area = self.page.sizeHint(), self.screen().availableGeometry()
+        if hint == self.fitted:       # 사용자가 줄여 놓은 창은 내용이 커질 때만 다시 키운다.
+            return
+        before, self.fitted = self.fitted, hint
+        width, height = min(hint.width() + 40, area.width() - 80), min(hint.height() + 80, area.height() - 80)
+        if self.isVisible():
+            width = max(width, self.width()) if hint.width() > before.width() else self.width()
+            height = max(height, self.height()) if hint.height() > before.height() else self.height()
+        self.resize(width, height)
+        if self.isVisible():
+            frame = self.frameGeometry()
+            self.move(max(area.left(), min(frame.x(), area.right() + 1 - frame.width())),
+                      max(area.top(), min(frame.y(), area.bottom() + 1 - frame.height())))
 
     def section(self, key):
         label = QLabel(tr(key))
@@ -536,9 +625,9 @@ class SettingsDialog(QDialog):
 
     def hotkey(self, key):
         row = QHBoxLayout()
-        field = CaptureField(self.c, self.c.settings[key], label=tr(key))
+        field = CaptureField(self.c, self.c.settings[key], label=tr(key), empty="hotkey_off")
         row.addWidget(field, 1)
-        off = QPushButton(tr("hold_off"))
+        off = QPushButton(tr("hotkey_remove"))
         off.setAutoDefault(False)
         row.addWidget(off)
         text = QLabel(tr(key))
@@ -555,6 +644,12 @@ class SettingsDialog(QDialog):
             if combo and (not names & set(keys.MODIFIERS) or not names - set(keys.MODIFIERS)):
                 field.set_combo(self.c.settings[key])
                 warning.setText(tr("hotkey_needs_mod"))
+                warning.show()
+                return
+            other = "hotkey_add" if key == "hotkey_overlay" else "hotkey_overlay"
+            if combo and combo == self.c.settings[other]:
+                field.set_combo(self.c.settings[key])
+                warning.setText(tr("hotkey_same", tr(other)))
                 warning.show()
                 return
             field.set_combo(combo)
@@ -575,4 +670,4 @@ class SettingsDialog(QDialog):
         try:
             winapi.set_autostart(store.APP_NAME, on)
         except OSError as e:
-            self.c.report("file_error", e)
+            self.c.report("autostart_error", e)
